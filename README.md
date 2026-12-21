@@ -1,1 +1,149 @@
-# DecawaveUWBwithEKF
+# Position estimation from Decawave UWB ranges with an Extended Kalman Filter
+
+This repository shows how the 2D position of a tag can be estimated from the raw range measurements of a Decawave MDEK1001 (DWM1001) UWB system by using an Extended Kalman Filter (EKF).
+
+This is a follow-up to the tutorial [DecawaveUWBwithPython](https://github.com/SeAMKedu/DecawaveUWBwithPython), which explains
+- how to set up the Decawave system and collect the raw range data with the `les` command,
+- the format of the data file,
+- how the position is calculated with the least-squares method.
+
+These topics are not repeated here.
+
+## Files
+
+| File | Description |
+|------|-------------|
+| [ekf_cv.py](ekf_cv.py) | EKF with a constant velocity model |
+| [decawavedatafloor.txt](decawavedatafloor.txt) | Static tag, 70 epochs (same data as in the earlier tutorial) |
+| [decawavedatamoving_uwb.txt](decawavedatamoving_uwb.txt) | Moving tag, 3630 epochs at 10 Hz (about 6 minutes) |
+
+One row of a data file contains the anchor coordinates, the measured ranges and the position estimated by the Decawave system:
+
+```
+9D84[0.00,2.00,0.00]=0.83 14A6[0.00,0.00,0.00]=1.19 1B95[2.00,2.00,0.00]=1.73 1539[2.00,0.00,0.00]=1.99 le_us=3936 est[0.32,1.11,-0.08,61]
+```
+
+In the moving data the four anchors are at the corners of a 2 m × 2 m area.
+
+## Running the program
+
+```
+pip install numpy matplotlib
+python ekf_cv.py
+```
+
+The data file is selected with `DATA_FILE` at the beginning of `ekf_cv.py`.
+
+## Why a Kalman filter?
+
+The least-squares solution calculates the position from the ranges of one epoch only. Every epoch is independent, so the noise of the range measurements goes directly to the position.
+
+A Kalman filter combines two sources of information:
+
+1. a **motion model**, which predicts where the tag is now based on the previous estimate, and
+2. the **measurements**, which correct the prediction.
+
+Both have an uncertainty, and the filter weights them according to their uncertainties. The result is a smoother track, and the filter can also continue over epochs where measurements are missing. Because the range measurement is a nonlinear function of the position, the measurement model is linearized at each epoch. This is the *extended* Kalman filter.
+
+## State and motion model
+
+The state contains the position and velocity of the tag:
+
+```math
+\mathbf{x} = \begin{bmatrix} p_x & p_y & v_x & v_y \end{bmatrix}^T
+```
+
+The constant velocity model assumes that the velocity stays the same between epochs and the position changes by velocity × time step $`\Delta t`$:
+
+```math
+\mathbf{x}_k = \mathbf{F}\,\mathbf{x}_{k-1},
+\qquad
+\mathbf{F} =
+\begin{bmatrix}
+1 & 0 & \Delta t & 0 \\
+0 & 1 & 0 & \Delta t \\
+0 & 0 & 1 & 0 \\
+0 & 0 & 0 & 1
+\end{bmatrix}
+```
+
+In reality the tag accelerates and turns. This is modeled as random acceleration with standard deviation `SIGMA_ACCEL`, which gives the process noise covariance $`\mathbf{Q}`$ (see `Q` in the code).
+
+## Measurement model
+
+The measured range to anchor $`i`$ at $`(a_{x,i}, a_{y,i})`$ is
+
+```math
+r_i = \sqrt{(p_x - a_{x,i})^2 + (p_y - a_{y,i})^2} + v_i
+```
+
+where $`v_i`$ is measurement noise with standard deviation `SIGMA_RANGE`. In the code the predicted ranges from the predicted position to all anchors are:
+
+```python
+diff = x[:2].T - anchors                                        # Nx2
+predicted_ranges = np.linalg.norm(diff, axis=1).reshape(-1, 1)  # Nx1
+```
+
+The linearized measurement matrix $`\mathbf{H}`$ (Jacobian) contains the unit vectors from the anchors to the tag. These are the same direction cosines as in the least-squares solution. The range does not depend on the velocity, so the velocity columns are zeros:
+
+```python
+H = np.zeros((len(measured_ranges), 4))
+H[:, :2] = diff / predicted_ranges
+```
+
+## The filter
+
+Each epoch has two steps.
+
+**1. Prediction.** The state is moved forward with the motion model and its uncertainty $`\mathbf{P}`$ grows:
+
+```math
+\mathbf{x} = \mathbf{F}\,\mathbf{x}, \qquad
+\mathbf{P} = \mathbf{F}\,\mathbf{P}\,\mathbf{F}^T + \mathbf{Q}
+```
+
+```python
+x = F @ x
+P = F @ P @ F.T + Q
+```
+
+**2. Update.** The difference between the measured and predicted ranges (innovation) corrects the prediction. The Kalman gain $`\mathbf{K}`$ decides how much the measurements are trusted compared to the prediction:
+
+```math
+\begin{aligned}
+\mathbf{y} &= \mathbf{r} - h(\mathbf{x}) \\
+\mathbf{S} &= \mathbf{H}\,\mathbf{P}\,\mathbf{H}^T + \mathbf{R} \\
+\mathbf{K} &= \mathbf{P}\,\mathbf{H}^T\,\mathbf{S}^{-1} \\
+\mathbf{x} &= \mathbf{x} + \mathbf{K}\,\mathbf{y} \\
+\mathbf{P} &= (\mathbf{I} - \mathbf{K}\,\mathbf{H})\,\mathbf{P}
+\end{aligned}
+```
+
+```python
+R = np.eye(len(measured_ranges)) * SIGMA_RANGE**2
+y = measured_ranges - predicted_ranges
+S = H @ P @ H.T + R
+K = P @ H.T @ np.linalg.inv(S)
+x = x + K @ y
+P = (np.eye(4) - K @ H) @ P
+```
+
+Unlike the least-squares solution, there is no iteration inside one epoch. The filter makes one correction per epoch and continues from that estimate in the next epoch.
+
+## Tuning
+
+The behaviour of the filter is set with three parameters at the beginning of `ekf_cv.py`:
+
+| Parameter | Meaning | Effect |
+|-----------|---------|--------|
+| `DT` | Time between epochs [s] | 0.1 s for the 10 Hz data |
+| `SIGMA_RANGE` | Std of a range measurement [m] | Larger value: measurements are trusted less, smoother track |
+| `SIGMA_ACCEL` | Std of random acceleration [m/s²] | Larger value: follows fast motion better, but the track is noisier |
+
+The ratio of `SIGMA_ACCEL` and `SIGMA_RANGE` matters most. A slowly moving tag needs a small `SIGMA_ACCEL`, a walking person or a robot a larger one.
+
+## Results
+
+The figure shows the EKF track (blue) and the position estimated by the Decawave system (red) for the moving data. The EKF track is smoother than the Decawave estimate.
+
+![](images/ekf_moving.png)
