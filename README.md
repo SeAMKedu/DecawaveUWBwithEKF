@@ -156,3 +156,4 @@ On a mobile robot, wheel encoders can be added as well. The heading of the robot
 
 This module was developed as a part of project MUP - Mobiilirobottien uudet paikannusmenetelmät, which is funded by Töysän Säästöpankkisäätiö.
 
+Claude (Anthropic) was used to help improve the EKF implementation and to format the equations in this document.
