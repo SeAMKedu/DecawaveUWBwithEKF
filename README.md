@@ -1,6 +1,10 @@
 # Position estimation from Decawave UWB ranges with an Extended Kalman Filter
 
-This repository shows how the 2D position of a tag can be estimated from the raw range measurements of a Decawave MDEK1001 (DWM1001) UWB system by using an Extended Kalman Filter (EKF).
+This repository shows how the position of an UWB tag can be estimated from the raw range measurements by using an Extended Kalman Filter (EKF).
+
+This method can be used, for example, to estimate the position of a mobile robot. Since the mobile robot moves on the floor the position estimation can be made in 2D. Using 2D solution is beneficial since there are fewer unknowns to estimate. In addition, the anchors are usually mounted at about the same height, which gives a poor geometry in the vertical direction. In a 3D solution the height would be noisy and its error would also leak into the horizontal position.
+
+The example data was collected from the tag of a Decawave MDEK1001 (DWM1001) UWB system with the `les` command, which prints the anchor positions, the measured ranges and the Decawave position estimate.
 
 This is a follow-up to the tutorial [DecawaveUWBwithPython](https://github.com/SeAMKedu/DecawaveUWBwithPython), which explains
 - how to set up the Decawave system and collect the raw range data with the `les` command,
@@ -15,7 +19,7 @@ These topics are not repeated here.
 |------|-------------|
 | [ekf_cv.py](ekf_cv.py) | EKF with a constant velocity model |
 | [decawavedatafloor.txt](decawavedatafloor.txt) | Static tag, 70 epochs (same data as in the earlier tutorial) |
-| [decawavedatamoving_uwb.txt](decawavedatamoving_uwb.txt) | Moving tag, 3630 epochs at 10 Hz (about 6 minutes) |
+| [decawavedatamoving_uwb.txt](decawavedatamoving_uwb.txt) | Moving tag, 3630 epochs |
 
 One row of a data file contains the anchor coordinates, the measured ranges and the position estimated by the Decawave system:
 
@@ -34,7 +38,7 @@ python ekf_cv.py
 
 The data file is selected with `DATA_FILE` at the beginning of `ekf_cv.py`.
 
-## Why a Kalman filter?
+## EKF solution
 
 The least-squares solution calculates the position from the ranges of one epoch only. Every epoch is independent, so the noise of the range measurements goes directly to the position.
 
