@@ -1,3 +1,5 @@
+[![DOI](https://zenodo.org/badge/github/1505296907.svg)](https://doi.org/10.5281/zenodo.25484652)
+
 # Position estimation from Decawave UWB ranges with an Extended Kalman Filter
 
 This repository shows how the position of an UWB tag can be estimated from the raw range measurements by using an Extended Kalman Filter (EKF).
