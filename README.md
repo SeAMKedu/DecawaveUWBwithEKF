@@ -42,12 +42,9 @@ The data file is selected with `DATA_FILE` at the beginning of `ekf_cv.py`.
 
 The least-squares solution calculates the position from the ranges of one epoch only. Every epoch is independent, so the noise of the range measurements goes directly to the position.
 
-A Kalman filter combines two sources of information:
+A Kalman filter predicts the position with a **motion model** and corrects the prediction with the **measurements**.
 
-1. a **motion model**, which predicts where the tag is now based on the previous estimate, and
-2. the **measurements**, which correct the prediction.
-
-Both have an uncertainty, and the filter weights them according to their uncertainties. The result is a smoother track, and the filter can also continue over epochs where measurements are missing. Because the range measurement is a nonlinear function of the position, the measurement model is linearized at each epoch. This is the *extended* Kalman filter.
+Both have an uncertainty, and the filter weights them according to their uncertainties. The EKF gives a smoother track than the least-squares solution. Because the range measurement is a nonlinear function of the position, the measurement model is linearized at each epoch. This is the *extended* Kalman filter.
 
 ## State and motion model
 
@@ -111,7 +108,7 @@ x = F @ x
 P = F @ P @ F.T + Q
 ```
 
-**2. Update.** The difference between the measured and predicted ranges (innovation) corrects the prediction. The Kalman gain $`\mathbf{K}`$ decides how much the measurements are trusted compared to the prediction:
+**2. Update.** The difference between the measured and predicted ranges corrects the prediction. The Kalman gain $`\mathbf{K}`$ decides how much the measurements are trusted compared to the prediction:
 
 ```math
 \begin{aligned}
@@ -132,22 +129,30 @@ x = x + K @ y
 P = (np.eye(4) - K @ H) @ P
 ```
 
-Unlike the least-squares solution, there is no iteration inside one epoch. The filter makes one correction per epoch and continues from that estimate in the next epoch.
+The least-squares solution iterates the position many times in each epoch. The EKF corrects the position only once per epoch and then moves on to the next epoch. One correction is enough, because the predicted position is already close to the true position.
 
 ## Tuning
 
-The behaviour of the filter is set with three parameters at the beginning of `ekf_cv.py`:
+The behaviour of the filter is set with two parameters at the beginning of `ekf_cv.py`:
 
 | Parameter | Meaning | Effect |
 |-----------|---------|--------|
-| `DT` | Time between epochs [s] | 0.1 s for the 10 Hz data |
 | `SIGMA_RANGE` | Std of a range measurement [m] | Larger value: measurements are trusted less, smoother track |
 | `SIGMA_ACCEL` | Std of random acceleration [m/s²] | Larger value: follows fast motion better, but the track is noisier |
 
-The ratio of `SIGMA_ACCEL` and `SIGMA_RANGE` matters most. A slowly moving tag needs a small `SIGMA_ACCEL`, a walking person or a robot a larger one.
+The ratio of `SIGMA_ACCEL` and `SIGMA_RANGE` matters most. A slowly moving tag needs a small `SIGMA_ACCEL`.
 
 ## Results
 
-The figure shows the EKF track (blue) and the position estimated by the Decawave system (red) for the moving data. The EKF track is smoother than the Decawave estimate.
+The figure shows the EKF track (blue) and the position estimated by the Decawave tag (red). The EKF track is smoother than the Decawave estimate, but not necessarily more accurate.
 
 ![](images/ekf_moving.png)
+
+## Further development
+
+The position estimation can be improved by using an inertial measurement unit (IMU). The IMU gives the acceleration and the direction of motion (heading). The acceleration measurements of the IMU are used in the prediction step instead of the assumed constant velocity.
+
+On a mobile robot, wheel encoders can be added as well. The heading of the robot is then added to the state, and the constant velocity model is replaced with a robot motion model. The encoders give the speed of the robot and the gyro of the IMU gives the turning rate. With the IMU and the encoders the prediction follows fast motion and turns well, but it drifts over time. The UWB ranges remove the drift, because they give an absolute position.
+
+This module was developed as a part of project MUP - Mobiilirobottien uudet paikannusmenetelmät, which is funded by Töysän Säästöpankkisäätiö.
+
